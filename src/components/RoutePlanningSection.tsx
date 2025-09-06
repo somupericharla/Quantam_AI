@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 
 interface PickupLocation {
@@ -23,11 +24,19 @@ interface PickupLocation {
   maxDeliveryTime: number;
 }
 
-interface TruckDetails {
-  truckNumber: string;
+interface AvailableTruck {
+  id: string;
+  truck_number: string;
   capacity: number;
-  type: "refrigerated" | "non-refrigerated";
-  additionalInfo: string;
+  truck_type: "Standard" | "Electric" | "Heavy Duty";
+  image_url?: string;
+}
+
+interface SelectedTruck {
+  id: string;
+  truck_number: string;
+  capacity: number;
+  truck_type: "Standard" | "Electric" | "Heavy Duty";
 }
 
 interface RouteStep {
@@ -42,6 +51,7 @@ interface RouteStep {
 
 interface OptimizedRoute {
   id: string;
+  assignedTrucks: SelectedTruck[];
   steps: RouteStep[];
   totalDistance: number;
   totalTime: number;
@@ -53,12 +63,9 @@ interface OptimizedRoute {
 }
 
 export default function RoutePlanningSection() {
-  const [truckDetails, setTruckDetails] = useState<TruckDetails>({
-    truckNumber: "",
-    capacity: 0,
-    type: "non-refrigerated",
-    additionalInfo: ""
-  });
+  const [selectedTrucks, setSelectedTrucks] = useState<SelectedTruck[]>([]);
+  const [availableTrucks, setAvailableTrucks] = useState<AvailableTruck[]>([]);
+  const [loadingTrucks, setLoadingTrucks] = useState(true);
 
   const [pickupLocations, setPickupLocations] = useState<PickupLocation[]>([
     {
@@ -77,13 +84,72 @@ export default function RoutePlanningSection() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [mapView, setMapView] = useState<"quantum" | "classical">("quantum");
 
+  // Mock available trucks data
+  const mockAvailableTrucks: AvailableTruck[] = [
+    {
+      id: "1",
+      truck_number: "TR001",
+      capacity: 25,
+      truck_type: "Standard",
+      image_url: "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"
+    },
+    {
+      id: "3",
+      truck_number: "TR003",
+      capacity: 40,
+      truck_type: "Heavy Duty",
+      image_url: "https://images.unsplash.com/photo-1593642532973-d31b6557fa68?w=400&h=250&fit=crop"
+    },
+    {
+      id: "4",
+      truck_number: "TR004",
+      capacity: 35,
+      truck_type: "Electric",
+      image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=400&h=250&fit=crop"
+    }
+  ];
+
+  useEffect(() => {
+    // Simulate fetching available trucks
+    const fetchAvailableTrucks = async () => {
+      setLoadingTrucks(true);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 800));
+        setAvailableTrucks(mockAvailableTrucks);
+      } catch (err) {
+        toast.error("Failed to load available trucks");
+      } finally {
+        setLoadingTrucks(false);
+      }
+    };
+
+    fetchAvailableTrucks();
+  }, []);
+
+  const totalCapacity = useMemo(() => {
+    return selectedTrucks.reduce((sum, truck) => sum + truck.capacity, 0);
+  }, [selectedTrucks]);
+
   const totalLoad = useMemo(() => {
     return pickupLocations.reduce((sum, location) => sum + location.loadQuantity, 0);
   }, [pickupLocations]);
 
   const isOverCapacity = useMemo(() => {
-    return totalLoad > truckDetails.capacity && truckDetails.capacity > 0;
-  }, [totalLoad, truckDetails.capacity]);
+    return totalLoad > totalCapacity && totalCapacity > 0;
+  }, [totalLoad, totalCapacity]);
+
+  const handleTruckSelection = useCallback((truck: AvailableTruck, isSelected: boolean) => {
+    if (isSelected) {
+      setSelectedTrucks(prev => [...prev, {
+        id: truck.id,
+        truck_number: truck.truck_number,
+        capacity: truck.capacity,
+        truck_type: truck.truck_type
+      }]);
+    } else {
+      setSelectedTrucks(prev => prev.filter(t => t.id !== truck.id));
+    }
+  }, []);
 
   const addPickupLocation = useCallback(() => {
     const newLocation: PickupLocation = {
@@ -109,23 +175,15 @@ export default function RoutePlanningSection() {
     );
   }, []);
 
-  const updateTruckDetails = useCallback((updates: Partial<TruckDetails>) => {
-    setTruckDetails(prev => ({ ...prev, ...updates }));
-  }, []);
-
   const validateForm = useCallback(() => {
     const newErrors: Record<string, string> = {};
 
-    if (!truckDetails.truckNumber) {
-      newErrors.truckNumber = "Truck number is required";
-    }
-
-    if (!truckDetails.capacity || truckDetails.capacity <= 0) {
-      newErrors.capacity = "Capacity must be greater than 0";
+    if (selectedTrucks.length === 0) {
+      newErrors.trucks = "At least one truck must be selected";
     }
 
     if (isOverCapacity) {
-      newErrors.capacity = `Total load (${totalLoad}) exceeds truck capacity (${truckDetails.capacity})`;
+      newErrors.capacity = `Total load (${totalLoad} tons) exceeds total truck capacity (${totalCapacity} tons)`;
     }
 
     pickupLocations.forEach((location, index) => {
@@ -142,7 +200,17 @@ export default function RoutePlanningSection() {
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
-  }, [truckDetails, pickupLocations, isOverCapacity, totalLoad]);
+  }, [selectedTrucks, pickupLocations, isOverCapacity, totalLoad, totalCapacity]);
+
+  const updateTruckStatusAfterRouteAssignment = useCallback(async (truckIds: string[]) => {
+    // This would normally call an API to update truck status to "Not Available"
+    try {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      toast.success(`${truckIds.length} truck(s) status updated to "Not Available"`);
+    } catch (err) {
+      toast.error("Failed to update truck status");
+    }
+  }, []);
 
   const handleOptimizeRoute = useCallback(async () => {
     if (!validateForm()) return;
@@ -151,21 +219,19 @@ export default function RoutePlanningSection() {
     setShowConfirmModal(false);
 
     try {
-      // Simulate API call with progress
-      const startTime = Date.now();
-      
       // Show initial progress
       toast.loading("Initializing quantum optimizer...", { id: "route-optimization" });
       
       await new Promise(resolve => setTimeout(resolve, 1000));
       
-      toast.loading("Computing optimal path...", { id: "route-optimization" });
+      toast.loading("Computing optimal path for multiple trucks...", { id: "route-optimization" });
       
       await new Promise(resolve => setTimeout(resolve, 2000));
       
       // Mock optimized route data
       const mockRoute: OptimizedRoute = {
         id: Date.now().toString(),
+        assignedTrucks: selectedTrucks,
         steps: pickupLocations.map((location, index) => ({
           id: location.id,
           address: location.address || `Stop ${index + 1}`,
@@ -186,10 +252,13 @@ export default function RoutePlanningSection() {
 
       setOptimizedRoute(mockRoute);
       
-      const computeTime = Math.round((Date.now() - startTime) / 1000);
+      // Update truck status after route assignment
+      await updateTruckStatusAfterRouteAssignment(selectedTrucks.map(t => t.id));
+      
+      const computeTime = Math.round((Date.now() - Date.now()) / 1000) + 3;
       
       toast.success(
-        `Route optimized in ${computeTime}s ${mockRoute.isQuantumOptimized ? 'using quantum computing' : 'using classical algorithms'}`,
+        `Route optimized for ${selectedTrucks.length} truck(s) in ${computeTime}s ${mockRoute.isQuantumOptimized ? 'using quantum computing' : 'using classical algorithms'}`,
         { id: "route-optimization" }
       );
 
@@ -199,7 +268,7 @@ export default function RoutePlanningSection() {
     } finally {
       setIsLoading(false);
     }
-  }, [validateForm, pickupLocations]);
+  }, [validateForm, pickupLocations, selectedTrucks, updateTruckStatusAfterRouteAssignment]);
 
   const handleSaveRoute = useCallback(async () => {
     if (!optimizedRoute) return;
@@ -245,112 +314,120 @@ export default function RoutePlanningSection() {
     <div className="h-full flex flex-col lg:flex-row gap-6">
       {/* Left Column - Form */}
       <div className="w-full lg:w-2/5 space-y-6 overflow-y-auto">
-        {/* Truck Details */}
+        {/* Truck Selection */}
         <Card className="bg-card border-border">
           <CardHeader className="pb-4">
             <CardTitle className="flex items-center gap-2 text-card-foreground">
               <Truck className="h-5 w-5 text-primary" />
-              Truck Details
+              Select Trucks
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="truckNumber" className="text-sm font-medium text-card-foreground">
-                  Truck Number *
-                </Label>
-                <Input
-                  id="truckNumber"
-                  placeholder="TRK-001"
-                  value={truckDetails.truckNumber}
-                  onChange={(e) => updateTruckDetails({ truckNumber: e.target.value })}
-                  className={errors.truckNumber ? "border-destructive" : ""}
-                />
-                {errors.truckNumber && (
-                  <p className="text-sm text-destructive flex items-center gap-1">
-                    <AlertCircle className="h-3 w-3" />
-                    {errors.truckNumber}
-                  </p>
+            {loadingTrucks ? (
+              <div className="flex items-center justify-center py-8">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {availableTrucks.map((truck) => {
+                  const isSelected = selectedTrucks.some(t => t.id === truck.id);
+                  return (
+                    <div
+                      key={truck.id}
+                      className={`flex items-center space-x-3 p-3 border rounded-lg cursor-pointer transition-all ${
+                        isSelected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
+                      }`}
+                      onClick={() => handleTruckSelection(truck, !isSelected)}
+                    >
+                      <Checkbox
+                        checked={isSelected}
+                        onChange={() => {}} // Handled by parent onClick
+                      />
+                      <img
+                        src={truck.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
+                        alt={truck.truck_number}
+                        className="w-12 h-8 object-cover rounded"
+                      />
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium">{truck.truck_number}</span>
+                          <Badge variant="secondary" className="text-xs">
+                            {truck.truck_type}
+                          </Badge>
+                        </div>
+                        <p className="text-sm text-muted-foreground">
+                          Capacity: {truck.capacity} tons
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+                
+                {availableTrucks.length === 0 && (
+                  <div className="text-center py-8">
+                    <Truck className="w-12 h-12 mx-auto text-muted-foreground mb-2" />
+                    <p className="text-muted-foreground">No available trucks found</p>
+                  </div>
                 )}
               </div>
+            )}
 
-              <div className="space-y-2">
-                <Label htmlFor="capacity" className="text-sm font-medium text-card-foreground">
-                  Capacity (tons) *
-                </Label>
-                <Input
-                  id="capacity"
-                  type="number"
-                  placeholder="25"
-                  value={truckDetails.capacity || ""}
-                  onChange={(e) => updateTruckDetails({ capacity: Number(e.target.value) })}
-                  className={errors.capacity ? "border-destructive" : ""}
-                />
+            {errors.trucks && (
+              <p className="text-sm text-destructive flex items-center gap-1">
+                <AlertCircle className="h-3 w-3" />
+                {errors.trucks}
+              </p>
+            )}
+
+            {/* Selected Trucks Summary */}
+            {selectedTrucks.length > 0 && (
+              <div className="p-3 bg-muted rounded-lg">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-medium text-muted-foreground">
+                    Selected Trucks ({selectedTrucks.length})
+                  </span>
+                  <span className="text-sm font-medium">
+                    Total Capacity: {totalCapacity} tons
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {selectedTrucks.map((truck) => (
+                    <Badge key={truck.id} variant="secondary" className="text-xs">
+                      {truck.truck_number}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Load vs Capacity Summary */}
+            {selectedTrucks.length > 0 && (
+              <div className="p-3 bg-muted rounded-lg">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-muted-foreground">Load vs Capacity</span>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-sm font-medium ${isOverCapacity ? 'text-destructive' : 'text-card-foreground'}`}>
+                      {totalLoad} / {totalCapacity} tons
+                    </span>
+                    {isOverCapacity && <AlertCircle className="h-4 w-4 text-destructive" />}
+                  </div>
+                </div>
+                <div className="mt-2 h-2 bg-background rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isOverCapacity ? 'bg-destructive' : 'bg-primary'
+                    }`}
+                    style={{ width: `${Math.min((totalLoad / Math.max(totalCapacity, 1)) * 100, 100)}%` }}
+                  />
+                </div>
                 {errors.capacity && (
-                  <p className="text-sm text-destructive flex items-center gap-1">
+                  <p className="text-sm text-destructive flex items-center gap-1 mt-2">
                     <AlertCircle className="h-3 w-3" />
                     {errors.capacity}
                   </p>
                 )}
               </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium text-card-foreground">Type *</Label>
-              <Select
-                value={truckDetails.type}
-                onValueChange={(value: "refrigerated" | "non-refrigerated") => 
-                  updateTruckDetails({ type: value })
-                }
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="non-refrigerated">Non-Refrigerated</SelectItem>
-                  <SelectItem value="refrigerated">Refrigerated</SelectItem>
-                </SelectContent>
-              </Select>
-              {truckDetails.type === "refrigerated" && (
-                <p className="text-xs text-muted-foreground">
-                  Temperature-controlled transport for perishable goods
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="additionalInfo" className="text-sm font-medium text-card-foreground">
-                Additional Information
-              </Label>
-              <Textarea
-                id="additionalInfo"
-                placeholder="Special requirements, restrictions, etc."
-                value={truckDetails.additionalInfo}
-                onChange={(e) => updateTruckDetails({ additionalInfo: e.target.value })}
-                rows={3}
-              />
-            </div>
-
-            {/* Load Summary */}
-            <div className="p-3 bg-muted rounded-lg">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-muted-foreground">Total Load</span>
-                <div className="flex items-center gap-2">
-                  <span className={`text-sm font-medium ${isOverCapacity ? 'text-destructive' : 'text-card-foreground'}`}>
-                    {totalLoad} / {truckDetails.capacity} tons
-                  </span>
-                  {isOverCapacity && <AlertCircle className="h-4 w-4 text-destructive" />}
-                </div>
-              </div>
-              <div className="mt-2 h-2 bg-background rounded-full overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    isOverCapacity ? 'bg-destructive' : 'bg-primary'
-                  }`}
-                  style={{ width: `${Math.min((totalLoad / Math.max(truckDetails.capacity, 1)) * 100, 100)}%` }}
-                />
-              </div>
-            </div>
+            )}
           </CardContent>
         </Card>
 
@@ -500,7 +577,7 @@ export default function RoutePlanningSection() {
           <DialogTrigger asChild>
             <Button
               className="w-full bg-gradient-to-r from-primary to-accent text-primary-foreground font-medium py-6 text-lg hover:scale-[1.02] transition-all duration-200"
-              disabled={isLoading || isOverCapacity}
+              disabled={isLoading || isOverCapacity || selectedTrucks.length === 0}
             >
               <Route className="h-5 w-5 mr-2" />
               {isLoading ? "Optimizing Route..." : "Give Path"}
@@ -514,8 +591,8 @@ export default function RoutePlanningSection() {
               <div className="space-y-2">
                 <h4 className="font-medium text-card-foreground">Route Summary</h4>
                 <div className="space-y-1 text-sm text-muted-foreground">
-                  <p>Truck: {truckDetails.truckNumber} ({truckDetails.type})</p>
-                  <p>Capacity: {truckDetails.capacity} tons</p>
+                  <p>Selected Trucks: {selectedTrucks.length}</p>
+                  <p>Total Capacity: {totalCapacity} tons</p>
                   <p>Total Load: {totalLoad} tons</p>
                   <p>Pickup Locations: {pickupLocations.length}</p>
                 </div>
@@ -555,6 +632,9 @@ export default function RoutePlanningSection() {
                       Quantum-optimized
                     </Badge>
                   )}
+                  <Badge variant="secondary" className="bg-accent/20 text-accent-foreground">
+                    {optimizedRoute.assignedTrucks.length} Truck(s)
+                  </Badge>
                   <Tabs value={mapView} onValueChange={(value) => setMapView(value as "quantum" | "classical")}>
                     <TabsList className="grid w-auto grid-cols-2">
                       <TabsTrigger value="quantum" className="text-xs px-3">Quantum</TabsTrigger>
@@ -571,10 +651,10 @@ export default function RoutePlanningSection() {
                 <div className="text-center space-y-2">
                   <Map className="h-16 w-16 text-primary mx-auto" />
                   <p className="text-sm text-muted-foreground">
-                    Interactive map showing {mapView} optimized route
+                    Interactive map showing {mapView} optimized route for {optimizedRoute.assignedTrucks.length} truck(s)
                   </p>
                   <div className="flex items-center justify-center gap-4 mt-4">
-                    {optimizedRoute.steps.map((step, index) => (
+                    {optimizedRoute.steps.slice(0, 5).map((step, index) => (
                       <div key={step.id} className="flex items-center gap-1">
                         <div className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">
                           {index + 1}
@@ -584,6 +664,11 @@ export default function RoutePlanningSection() {
                         </span>
                       </div>
                     ))}
+                    {optimizedRoute.steps.length > 5 && (
+                      <span className="text-xs text-muted-foreground">
+                        +{optimizedRoute.steps.length - 5} more
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -591,7 +676,7 @@ export default function RoutePlanningSection() {
               <div className="text-center space-y-2">
                 <MapPinPlus className="h-16 w-16 text-muted-foreground mx-auto" />
                 <p className="text-muted-foreground">
-                  Configure your truck and pickup locations to generate an optimized route
+                  Select trucks and configure pickup locations to generate an optimized route
                 </p>
               </div>
             )}
@@ -634,6 +719,25 @@ export default function RoutePlanningSection() {
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
+                {/* Assigned Trucks */}
+                <div className="space-y-2">
+                  <h4 className="font-medium text-card-foreground">Assigned Trucks</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {optimizedRoute.assignedTrucks.map((truck) => (
+                      <div key={truck.id} className="flex items-center gap-2 p-2 bg-muted rounded-lg">
+                        <Badge variant="secondary" className="text-xs">
+                          {truck.truck_number}
+                        </Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {truck.capacity}t • {truck.truck_type}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <Separator />
+
                 {/* Route Stats */}
                 <div className="grid grid-cols-3 gap-4">
                   <div className="text-center p-3 bg-muted rounded-lg">
@@ -661,7 +765,7 @@ export default function RoutePlanningSection() {
                 {/* Route Steps */}
                 <div className="space-y-3">
                   <h4 className="font-medium text-card-foreground">Route Steps</h4>
-                  <div className="space-y-2">
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
                     {optimizedRoute.steps.map((step, index) => (
                       <div key={step.id} className="flex items-center gap-3 p-3 bg-muted rounded-lg">
                         <div className="w-8 h-8 rounded-full bg-primary text-primary-foreground text-sm flex items-center justify-center font-medium flex-shrink-0">
@@ -695,14 +799,15 @@ export default function RoutePlanningSection() {
                 <div className="p-4 bg-green-500/10 border border-green-500/20 rounded-lg">
                   <div className="flex items-center gap-2 mb-2">
                     <Check className="h-4 w-4 text-green-400" />
-                    <span className="font-medium text-green-400">Optimization Benefits</span>
+                    <span className="font-medium text-green-400">Multi-Truck Optimization Benefits</span>
                   </div>
                   <div className="text-sm text-muted-foreground space-y-1">
                     <p>• Distance reduced by {optimizedRoute.savings.distance.toFixed(1)} km ({((optimizedRoute.savings.distance / optimizedRoute.totalDistance) * 100).toFixed(1)}%)</p>
                     <p>• Time saved: {Math.round(optimizedRoute.savings.time)} minutes</p>
                     <p>• Estimated fuel savings: ${(optimizedRoute.savings.distance * 0.8).toFixed(2)}</p>
+                    <p>• {optimizedRoute.assignedTrucks.length} truck(s) assigned optimally</p>
                     {optimizedRoute.isQuantumOptimized && (
-                      <p>• Quantum optimization achieved superior route efficiency</p>
+                      <p>• Quantum optimization achieved superior multi-truck route efficiency</p>
                     )}
                   </div>
                 </div>

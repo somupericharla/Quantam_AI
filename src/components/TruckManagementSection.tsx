@@ -14,10 +14,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { 
   Truck, 
-  Grid3x2, 
   Table2, 
-  LayoutGrid, 
-  TruckElectric
+  TruckElectric,
+  List
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,8 +25,6 @@ interface Truck {
   truck_number: string;
   image_url?: string;
   capacity: number;
-  load_efficiency: number;
-  fuel_efficiency: number;
   truck_type: "Standard" | "Electric" | "Heavy Duty";
   availability: "Available" | "Not Available";
 }
@@ -43,14 +40,12 @@ interface ShipmentOrder {
 interface AddTruckFormData {
   truck_number: string;
   capacity: number;
-  load_efficiency: number;
-  fuel_efficiency: number;
   truck_type: "Standard" | "Electric" | "Heavy Duty";
   image_url?: string;
 }
 
 export default function TruckManagementSection() {
-  const [view, setView] = useState<"grid" | "detail">("grid");
+  const [view, setView] = useState<"list" | "detail">("list");
   const [selectedTruck, setSelectedTruck] = useState<Truck | null>(null);
   const [trucks, setTrucks] = useState<Truck[]>([]);
   const [shipmentOrders, setShipmentOrders] = useState<ShipmentOrder[]>([]);
@@ -71,8 +66,6 @@ export default function TruckManagementSection() {
   const [addTruckForm, setAddTruckForm] = useState<AddTruckFormData>({
     truck_number: "",
     capacity: 0,
-    load_efficiency: 0,
-    fuel_efficiency: 0,
     truck_type: "Standard",
     image_url: ""
   });
@@ -83,9 +76,7 @@ export default function TruckManagementSection() {
       id: "1",
       truck_number: "TR001",
       image_url: "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop",
-      capacity: 25000,
-      load_efficiency: 85,
-      fuel_efficiency: 12.5,
+      capacity: 25,
       truck_type: "Standard",
       availability: "Available"
     },
@@ -93,9 +84,7 @@ export default function TruckManagementSection() {
       id: "2",
       truck_number: "TR002",
       image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=400&h=250&fit=crop",
-      capacity: 30000,
-      load_efficiency: 92,
-      fuel_efficiency: 8.2,
+      capacity: 30,
       truck_type: "Electric",
       availability: "Not Available"
     },
@@ -103,9 +92,7 @@ export default function TruckManagementSection() {
       id: "3",
       truck_number: "TR003",
       image_url: "https://images.unsplash.com/photo-1593642532973-d31b6557fa68?w=400&h=250&fit=crop",
-      capacity: 40000,
-      load_efficiency: 78,
-      fuel_efficiency: 15.8,
+      capacity: 40,
       truck_type: "Heavy Duty",
       availability: "Available"
     }
@@ -135,6 +122,16 @@ export default function TruckManagementSection() {
     }
   ];
 
+  // Calculate truck availability based on shipment orders
+  const calculateTruckAvailability = useCallback((truckId: string, orders: ShipmentOrder[]) => {
+    const truckOrders = orders.filter(order => order.id === truckId); // In reality, this would filter by truck_id
+    if (truckOrders.length === 0) return "Available";
+    
+    // If any order is "not_reached", truck is "Not Available"
+    const hasUnreachedOrders = truckOrders.some(order => order.status === "not_reached");
+    return hasUnreachedOrders ? "Not Available" : "Available";
+  }, []);
+
   useEffect(() => {
     // Simulate API call
     const fetchTrucks = async () => {
@@ -142,7 +139,14 @@ export default function TruckManagementSection() {
       try {
         // Simulate network delay
         await new Promise(resolve => setTimeout(resolve, 1000));
-        setTrucks(mockTrucks);
+        
+        // Update truck availability based on shipment orders
+        const trucksWithUpdatedStatus = mockTrucks.map(truck => ({
+          ...truck,
+          availability: calculateTruckAvailability(truck.id, mockOrders) as "Available" | "Not Available"
+        }));
+        
+        setTrucks(trucksWithUpdatedStatus);
         setError(null);
       } catch (err) {
         setError("Failed to load trucks");
@@ -153,7 +157,7 @@ export default function TruckManagementSection() {
     };
 
     fetchTrucks();
-  }, []);
+  }, [calculateTruckAvailability]);
 
   const fetchShipmentOrders = useCallback(async (truckId: string) => {
     setIsLoadingOrders(true);
@@ -173,8 +177,8 @@ export default function TruckManagementSection() {
     fetchShipmentOrders(truck.id);
   }, [fetchShipmentOrders]);
 
-  const handleBackToGrid = useCallback(() => {
-    setView("grid");
+  const handleBackToList = useCallback(() => {
+    setView("list");
     setSelectedTruck(null);
     setEditingField(null);
     setEditValues({});
@@ -200,6 +204,11 @@ export default function TruckManagementSection() {
       return;
     }
 
+    if (!addTruckForm.capacity || addTruckForm.capacity <= 0) {
+      toast.error("Capacity in tons is required and must be greater than 0");
+      return;
+    }
+
     setIsUploading(true);
     setUploadProgress(0);
 
@@ -215,8 +224,6 @@ export default function TruckManagementSection() {
         truck_number: addTruckForm.truck_number,
         image_url: addTruckForm.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop",
         capacity: addTruckForm.capacity,
-        load_efficiency: addTruckForm.load_efficiency,
-        fuel_efficiency: addTruckForm.fuel_efficiency,
         truck_type: addTruckForm.truck_type,
         availability: "Available"
       };
@@ -226,8 +233,6 @@ export default function TruckManagementSection() {
       setAddTruckForm({
         truck_number: "",
         capacity: 0,
-        load_efficiency: 0,
-        fuel_efficiency: 0,
         truck_type: "Standard",
         image_url: ""
       });
@@ -276,6 +281,19 @@ export default function TruckManagementSection() {
       order.id === orderId ? { ...order, status: newStatus as "reached" | "not_reached" } : order
     ));
 
+    // Update truck availability based on new order status
+    if (selectedTruck) {
+      const updatedOrders = shipmentOrders.map(order => 
+        order.id === orderId ? { ...order, status: newStatus as "reached" | "not_reached" } : order
+      );
+      const newAvailability = calculateTruckAvailability(selectedTruck.id, updatedOrders);
+      
+      setTrucks(prev => prev.map(truck => 
+        truck.id === selectedTruck.id ? { ...truck, availability: newAvailability as "Available" | "Not Available" } : truck
+      ));
+      setSelectedTruck(prev => prev ? { ...prev, availability: newAvailability as "Available" | "Not Available" } : null);
+    }
+
     try {
       // Simulate API call
       await new Promise(resolve => setTimeout(resolve, 500));
@@ -287,7 +305,7 @@ export default function TruckManagementSection() {
       ));
       toast.error("Failed to update order status");
     }
-  }, []);
+  }, [selectedTruck, shipmentOrders, calculateTruckAvailability]);
 
   const paginatedOrders = shipmentOrders.slice(
     (currentPage - 1) * ordersPerPage,
@@ -347,8 +365,8 @@ export default function TruckManagementSection() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-4">
-            <Button variant="outline" onClick={handleBackToGrid}>
-              ← Back to Grid
+            <Button variant="outline" onClick={handleBackToList}>
+              ← Back to List
             </Button>
             <h2 className="text-2xl font-heading font-bold">Fleet Management - {selectedTruck.truck_number}</h2>
           </div>
@@ -377,7 +395,7 @@ export default function TruckManagementSection() {
                   <div className="space-y-4">
                     {/* Capacity */}
                     <div className="flex items-center justify-between">
-                      <Label className="text-sm font-medium">Capacity (kg)</Label>
+                      <Label className="text-sm font-medium">Capacity (tons)</Label>
                       {editingField === "capacity" ? (
                         <div className="flex items-center space-x-2">
                           <Input
@@ -391,57 +409,8 @@ export default function TruckManagementSection() {
                         </div>
                       ) : (
                         <div className="flex items-center space-x-2">
-                          <span className="text-sm">{selectedTruck.capacity.toLocaleString()}</span>
+                          <span className="text-sm">{selectedTruck.capacity} tons</span>
                           <Button size="sm" variant="ghost" onClick={() => handleEditField("capacity")}>
-                            Edit
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Load Efficiency */}
-                    <div className="flex items-center justify-between">
-                      <Label className="text-sm font-medium">Load Efficiency (%)</Label>
-                      {editingField === "load_efficiency" ? (
-                        <div className="flex items-center space-x-2">
-                          <Input
-                            type="number"
-                            value={editValues.load_efficiency || ""}
-                            onChange={(e) => setEditValues(prev => ({ ...prev, load_efficiency: Number(e.target.value) }))}
-                            className="w-24"
-                          />
-                          <Button size="sm" onClick={handleSaveEdit}>Save</Button>
-                          <Button size="sm" variant="outline" onClick={handleCancelEdit}>Cancel</Button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center space-x-2">
-                          <span className="text-sm">{selectedTruck.load_efficiency}%</span>
-                          <Button size="sm" variant="ghost" onClick={() => handleEditField("load_efficiency")}>
-                            Edit
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Fuel Efficiency */}
-                    <div className="flex items-center justify-between">
-                      <Label className="text-sm font-medium">Fuel Efficiency (L/100km)</Label>
-                      {editingField === "fuel_efficiency" ? (
-                        <div className="flex items-center space-x-2">
-                          <Input
-                            type="number"
-                            step="0.1"
-                            value={editValues.fuel_efficiency || ""}
-                            onChange={(e) => setEditValues(prev => ({ ...prev, fuel_efficiency: Number(e.target.value) }))}
-                            className="w-24"
-                          />
-                          <Button size="sm" onClick={handleSaveEdit}>Save</Button>
-                          <Button size="sm" variant="outline" onClick={handleCancelEdit}>Cancel</Button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center space-x-2">
-                          <span className="text-sm">{selectedTruck.fuel_efficiency} L/100km</span>
-                          <Button size="sm" variant="ghost" onClick={() => handleEditField("fuel_efficiency")}>
                             Edit
                           </Button>
                         </div>
@@ -566,20 +535,8 @@ export default function TruckManagementSection() {
       {/* Header */}
       <div className="flex flex-col space-y-4 md:flex-row md:items-center md:justify-between md:space-y-0">
         <div className="flex items-center space-x-2">
-          <LayoutGrid className="w-6 h-6" />
+          <List className="w-6 h-6" />
           <h2 className="text-2xl font-heading font-bold">Truck Management</h2>
-        </div>
-        
-        {/* View Toggle */}
-        <div className="flex items-center space-x-2">
-          <Button
-            variant={view === "grid" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setView("grid")}
-          >
-            <Grid3x2 className="w-4 h-4 mr-2" />
-            Grid
-          </Button>
         </div>
       </div>
 
@@ -620,42 +577,44 @@ export default function TruckManagementSection() {
         </CardContent>
       </Card>
 
-      {/* Truck Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {/* Truck List */}
+      <div className="space-y-4">
         {filteredAndSortedTrucks.map((truck) => (
           <Card 
             key={truck.id} 
             className="bg-card hover:shadow-lg transition-shadow cursor-pointer"
             onClick={() => handleTruckClick(truck)}
           >
-            <CardContent className="p-4">
-              <div className="space-y-4">
-                <div className="relative">
+            <CardContent className="p-6">
+              <div className="flex items-center space-x-6">
+                <div className="relative flex-shrink-0">
                   <img
                     src={truck.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
                     alt={truck.truck_number}
-                    className="w-full aspect-video object-cover rounded-lg"
+                    className="w-32 h-20 object-cover rounded-lg"
                   />
                   <Badge 
-                    className="absolute top-2 right-2"
+                    className="absolute -top-2 -right-2"
                     variant={truck.availability === "Available" ? "default" : "secondary"}
                   >
                     {truck.availability}
                   </Badge>
                 </div>
-                <div className="space-y-2">
+                <div className="flex-1 space-y-2">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-semibold">{truck.truck_number}</h3>
+                    <h3 className="text-lg font-semibold">{truck.truck_number}</h3>
                     {truck.truck_type === "Electric" && (
-                      <TruckElectric className="w-4 h-4 text-green-500" />
+                      <TruckElectric className="w-5 h-5 text-green-500" />
                     )}
                   </div>
-                  <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-                    <Truck className="w-4 h-4" />
-                    <span>{truck.truck_type}</span>
-                  </div>
-                  <div className="text-sm text-muted-foreground">
-                    Capacity: {truck.capacity.toLocaleString()} kg
+                  <div className="flex items-center space-x-4 text-sm text-muted-foreground">
+                    <div className="flex items-center space-x-2">
+                      <Truck className="w-4 h-4" />
+                      <span>{truck.truck_type}</span>
+                    </div>
+                    <div>
+                      Capacity: {truck.capacity} tons
+                    </div>
                   </div>
                 </div>
               </div>
@@ -688,12 +647,13 @@ export default function TruckManagementSection() {
           </DialogHeader>
           <div className="space-y-4">
             <div>
-              <Label htmlFor="truck_number">Truck Number</Label>
+              <Label htmlFor="truck_number">Truck Number *</Label>
               <Input
                 id="truck_number"
                 value={addTruckForm.truck_number}
                 onChange={(e) => setAddTruckForm(prev => ({ ...prev, truck_number: e.target.value }))}
                 placeholder="e.g., TR004"
+                required
               />
             </div>
             <div>
@@ -713,34 +673,15 @@ export default function TruckManagementSection() {
               </Select>
             </div>
             <div>
-              <Label htmlFor="capacity">Capacity (kg)</Label>
+              <Label htmlFor="capacity">Capacity (tons) *</Label>
               <Input
                 id="capacity"
                 type="number"
-                value={addTruckForm.capacity}
+                value={addTruckForm.capacity || ""}
                 onChange={(e) => setAddTruckForm(prev => ({ ...prev, capacity: Number(e.target.value) }))}
-                placeholder="25000"
-              />
-            </div>
-            <div>
-              <Label htmlFor="load_efficiency">Load Efficiency (%)</Label>
-              <Input
-                id="load_efficiency"
-                type="number"
-                value={addTruckForm.load_efficiency}
-                onChange={(e) => setAddTruckForm(prev => ({ ...prev, load_efficiency: Number(e.target.value) }))}
-                placeholder="85"
-              />
-            </div>
-            <div>
-              <Label htmlFor="fuel_efficiency">Fuel Efficiency (L/100km)</Label>
-              <Input
-                id="fuel_efficiency"
-                type="number"
-                step="0.1"
-                value={addTruckForm.fuel_efficiency}
-                onChange={(e) => setAddTruckForm(prev => ({ ...prev, fuel_efficiency: Number(e.target.value) }))}
-                placeholder="12.5"
+                placeholder="25"
+                required
+                min="1"
               />
             </div>
             <div>
@@ -756,7 +697,7 @@ export default function TruckManagementSection() {
             {isUploading && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-sm">
-                  <span>Uploading...</span>
+                  <span>Adding truck...</span>
                   <span>{uploadProgress}%</span>
                 </div>
                 <Progress value={uploadProgress} />

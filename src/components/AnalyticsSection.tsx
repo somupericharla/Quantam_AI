@@ -4,14 +4,16 @@ import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { 
   ChartNoAxesCombined, 
   ChartColumn, 
   FileChartLine, 
   ChartBarBig,
-  ChartSpline 
+  ChartSpline,
+  CalendarIcon
 } from "lucide-react";
 import {
   BarChart,
@@ -27,9 +29,10 @@ import {
   Brush
 } from "recharts";
 import { toast } from "sonner";
+import { format, subDays, startOfDay, endOfDay } from "date-fns";
 
 interface MetricData {
-  period: string;
+  date: string;
   quantumSavings: number;
   classicalSavings: number;
   fuelEfficiency: number;
@@ -47,33 +50,32 @@ interface AnalyticsData {
   insights: Insight[];
 }
 
-type TimeRange = "daily" | "weekly" | "monthly";
-
-const timeRangeLabels = {
-  daily: "Daily",
-  weekly: "Weekly", 
-  monthly: "Monthly"
-};
+interface DateRange {
+  from: Date;
+  to: Date;
+}
 
 export default function AnalyticsSection() {
-  const [timeRange, setTimeRange] = useState<TimeRange>("weekly");
+  const [dateRange, setDateRange] = useState<DateRange>({
+    from: subDays(new Date(), 30),
+    to: new Date()
+  });
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportLoading, setExportLoading] = useState<string | null>(null);
   const [pinnedInsights, setPinnedInsights] = useState<Set<string>>(new Set());
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
-  // Cache for different time ranges
-  const [dataCache, setDataCache] = useState<Record<TimeRange, AnalyticsData | null>>({
-    daily: null,
-    weekly: null,
-    monthly: null
-  });
+  // Cache for different date ranges (using date range as key)
+  const [dataCache, setDataCache] = useState<Record<string, AnalyticsData>>({});
 
-  const fetchAnalytics = useCallback(async (range: TimeRange) => {
+  const fetchAnalytics = useCallback(async (range: DateRange) => {
+    const cacheKey = `${range.from.toISOString()}-${range.to.toISOString()}`;
+    
     // Check cache first
-    if (dataCache[range]) {
-      setData(dataCache[range]);
+    if (dataCache[cacheKey]) {
+      setData(dataCache[cacheKey]);
       setLoading(false);
       return;
     }
@@ -90,7 +92,7 @@ export default function AnalyticsSection() {
         insights: [
           {
             id: "1",
-            text: "Quantum routes reduced average travel time by 23% this month",
+            text: `Quantum routes reduced average travel time by 23% in the selected period (${format(range.from, 'MMM dd')} - ${format(range.to, 'MMM dd')})`,
             isPinned: false
           },
           {
@@ -100,14 +102,14 @@ export default function AnalyticsSection() {
           },
           {
             id: "3",
-            text: "Cost savings reached $47,230 through optimized route planning",
+            text: `Cost savings reached $${Math.floor(Math.random() * 50000 + 30000).toLocaleString()} through optimized route planning`,
             isPinned: false
           }
         ]
       };
 
       setData(mockData);
-      setDataCache(prev => ({ ...prev, [range]: mockData }));
+      setDataCache(prev => ({ ...prev, [cacheKey]: mockData }));
     } catch (err) {
       setError("Failed to load analytics data. Please try again.");
     } finally {
@@ -116,23 +118,46 @@ export default function AnalyticsSection() {
   }, [dataCache]);
 
   useEffect(() => {
-    fetchAnalytics(timeRange);
-  }, [timeRange, fetchAnalytics]);
+    fetchAnalytics(dateRange);
+  }, [dateRange, fetchAnalytics]);
 
-  const generateMockMetrics = (range: TimeRange): MetricData[] => {
-    const periods = {
-      daily: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-      weekly: ["Week 1", "Week 2", "Week 3", "Week 4"],
-      monthly: ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+  const generateMockMetrics = (range: DateRange): MetricData[] => {
+    const days = Math.ceil((range.to.getTime() - range.from.getTime()) / (1000 * 60 * 60 * 24));
+    const metrics: MetricData[] = [];
+    
+    for (let i = 0; i <= Math.min(days, 30); i++) {
+      const date = new Date(range.from);
+      date.setDate(date.getDate() + i);
+      
+      metrics.push({
+        date: format(date, 'MMM dd'),
+        quantumSavings: Math.floor(Math.random() * 5000) + 3000,
+        classicalSavings: Math.floor(Math.random() * 3000) + 2000,
+        fuelEfficiency: Math.floor(Math.random() * 30) + 70,
+        costSavings: Math.floor(Math.random() * 20000) + 15000
+      });
+    }
+    
+    return metrics;
+  };
+
+  const handleDateRangeChange = (newRange: DateRange | undefined) => {
+    if (newRange?.from && newRange?.to) {
+      setDateRange({
+        from: startOfDay(newRange.from),
+        to: endOfDay(newRange.to)
+      });
+      setIsCalendarOpen(false);
+    }
+  };
+
+  const handlePresetRange = (days: number) => {
+    const newRange = {
+      from: subDays(new Date(), days),
+      to: new Date()
     };
-
-    return periods[range].map(period => ({
-      period,
-      quantumSavings: Math.floor(Math.random() * 5000) + 3000,
-      classicalSavings: Math.floor(Math.random() * 3000) + 2000,
-      fuelEfficiency: Math.floor(Math.random() * 30) + 70,
-      costSavings: Math.floor(Math.random() * 20000) + 15000
-    }));
+    setDateRange(newRange);
+    setIsCalendarOpen(false);
   };
 
   const handleExport = async (format: "pdf" | "excel" | "csv") => {
@@ -144,7 +169,7 @@ export default function AnalyticsSection() {
       if (format === "csv") {
         // Client-side CSV generation
         const csvContent = generateCSV();
-        downloadFile(csvContent, `analytics-${timeRange}.csv`, "text/csv");
+        downloadFile(csvContent, `analytics-${format(dateRange.from, 'yyyy-MM-dd')}-to-${format(dateRange.to, 'yyyy-MM-dd')}.csv`, "text/csv");
       } else {
         // Simulate server-side export
         toast.success(`${format.toUpperCase()} export completed successfully`);
@@ -159,9 +184,9 @@ export default function AnalyticsSection() {
   const generateCSV = (): string => {
     if (!data?.metrics) return "";
     
-    const headers = ["Period", "Quantum Savings", "Classical Savings", "Fuel Efficiency", "Cost Savings"];
+    const headers = ["Date", "Quantum Savings", "Classical Savings", "Fuel Efficiency", "Cost Savings"];
     const rows = data.metrics.map(metric => [
-      metric.period,
+      metric.date,
       metric.quantumSavings,
       metric.classicalSavings,
       metric.fuelEfficiency,
@@ -196,8 +221,13 @@ export default function AnalyticsSection() {
   };
 
   const handleRetry = () => {
-    setDataCache(prev => ({ ...prev, [timeRange]: null }));
-    fetchAnalytics(timeRange);
+    const cacheKey = `${dateRange.from.toISOString()}-${dateRange.to.toISOString()}`;
+    setDataCache(prev => {
+      const newCache = { ...prev };
+      delete newCache[cacheKey];
+      return newCache;
+    });
+    fetchAnalytics(dateRange);
   };
 
   if (error) {
@@ -235,13 +265,61 @@ export default function AnalyticsSection() {
         </div>
 
         <div className="flex items-center gap-3">
-          <Tabs value={timeRange} onValueChange={(value) => setTimeRange(value as TimeRange)}>
-            <TabsList className="bg-muted">
-              <TabsTrigger value="daily">Daily</TabsTrigger>
-              <TabsTrigger value="weekly">Weekly</TabsTrigger>
-              <TabsTrigger value="monthly">Monthly</TabsTrigger>
-            </TabsList>
-          </Tabs>
+          {/* Date Range Picker */}
+          <div className="flex items-center gap-2">
+            <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="w-80 justify-start text-left font-normal">
+                  <CalendarIcon className="mr-2 h-4 w-4" />
+                  {dateRange.from && dateRange.to ? (
+                    <>
+                      {format(dateRange.from, "MMM dd, yyyy")} - {format(dateRange.to, "MMM dd, yyyy")}
+                    </>
+                  ) : (
+                    <span>Pick a date range</span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="start">
+                <div className="p-3 border-b">
+                  <div className="flex gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePresetRange(7)}
+                    >
+                      Last 7 days
+                    </Button>
+                    <Button
+                      variant="outline"  
+                      size="sm"
+                      onClick={() => handlePresetRange(30)}
+                    >
+                      Last 30 days
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handlePresetRange(90)}
+                    >
+                      Last 90 days
+                    </Button>
+                  </div>
+                </div>
+                <Calendar
+                  initialFocus
+                  mode="range"
+                  defaultMonth={dateRange.from}
+                  selected={{
+                    from: dateRange.from,
+                    to: dateRange.to
+                  }}
+                  onSelect={handleDateRangeChange}
+                  numberOfMonths={2}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
 
           <div className="flex gap-2">
             <Button
@@ -284,7 +362,7 @@ export default function AnalyticsSection() {
               Route Efficiency Comparison
             </CardTitle>
             <CardDescription>
-              Quantum vs Classical routing savings by {timeRangeLabels[timeRange].toLowerCase()} period
+              Quantum vs Classical routing savings for selected date range
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -301,7 +379,7 @@ export default function AnalyticsSection() {
                 <BarChart data={data.metrics} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                   <XAxis 
-                    dataKey="period" 
+                    dataKey="date" 
                     stroke="hsl(var(--muted-foreground))"
                     fontSize={12}
                   />
@@ -365,7 +443,7 @@ export default function AnalyticsSection() {
                 <ComposedChart data={data.metrics} margin={{ top: 20, right: 30, left: 20, bottom: 60 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                   <XAxis 
-                    dataKey="period" 
+                    dataKey="date" 
                     stroke="hsl(var(--muted-foreground))"
                     fontSize={12}
                   />
@@ -406,7 +484,7 @@ export default function AnalyticsSection() {
                     dot={{ fill: "hsl(var(--chart-4))", strokeWidth: 2, r: 4 }}
                   />
                   <Brush 
-                    dataKey="period" 
+                    dataKey="date" 
                     height={30} 
                     stroke="hsl(var(--primary))"
                     fill="hsl(var(--muted))"
