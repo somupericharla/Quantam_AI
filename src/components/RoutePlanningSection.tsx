@@ -25,18 +25,19 @@ interface PickupLocation {
 }
 
 interface AvailableTruck {
-  id: string;
-  truck_number: string;
+  id: number;
+  truckNumber: string;
   capacity: number;
-  truck_type: "Standard" | "Electric" | "Heavy Duty";
-  image_url?: string;
+  truckType: "Standard" | "Electric" | "Heavy Duty";
+  imageUrl?: string;
+  availability: "Available" | "Not Available";
 }
 
 interface SelectedTruck {
-  id: string;
-  truck_number: string;
+  id: number;
+  truckNumber: string;
   capacity: number;
-  truck_type: "Standard" | "Electric" | "Heavy Duty";
+  truckType: "Standard" | "Electric" | "Heavy Duty";
 }
 
 interface RouteStep {
@@ -84,38 +85,16 @@ export default function RoutePlanningSection() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [mapView, setMapView] = useState<"quantum" | "classical">("quantum");
 
-  // Mock available trucks data
-  const mockAvailableTrucks: AvailableTruck[] = [
-    {
-      id: "1",
-      truck_number: "TR001",
-      capacity: 25,
-      truck_type: "Standard",
-      image_url: "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"
-    },
-    {
-      id: "3",
-      truck_number: "TR003",
-      capacity: 40,
-      truck_type: "Heavy Duty",
-      image_url: "https://images.unsplash.com/photo-1593642532973-d31b6557fa68?w=400&h=250&fit=crop"
-    },
-    {
-      id: "4",
-      truck_number: "TR004",
-      capacity: 35,
-      truck_type: "Electric",
-      image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=400&h=250&fit=crop"
-    }
-  ];
-
+  // Fetch available trucks from API
   useEffect(() => {
-    // Simulate fetching available trucks
     const fetchAvailableTrucks = async () => {
       setLoadingTrucks(true);
       try {
-        await new Promise(resolve => setTimeout(resolve, 800));
-        setAvailableTrucks(mockAvailableTrucks);
+        const response = await fetch('/api/trucks?availability=Available&limit=50');
+        if (!response.ok) throw new Error('Failed to fetch trucks');
+        
+        const data = await response.json();
+        setAvailableTrucks(data);
       } catch (err) {
         toast.error("Failed to load available trucks");
       } finally {
@@ -142,9 +121,9 @@ export default function RoutePlanningSection() {
     if (isSelected) {
       setSelectedTrucks(prev => [...prev, {
         id: truck.id,
-        truck_number: truck.truck_number,
+        truckNumber: truck.truckNumber,
         capacity: truck.capacity,
-        truck_type: truck.truck_type
+        truckType: truck.truckType
       }]);
     } else {
       setSelectedTrucks(prev => prev.filter(t => t.id !== truck.id));
@@ -202,15 +181,96 @@ export default function RoutePlanningSection() {
     return Object.keys(newErrors).length === 0;
   }, [selectedTrucks, pickupLocations, isOverCapacity, totalLoad, totalCapacity]);
 
-  const updateTruckStatusAfterRouteAssignment = useCallback(async (truckIds: string[]) => {
-    // This would normally call an API to update truck status to "Not Available"
+  const updateTruckStatusAfterRouteAssignment = useCallback(async (truckIds: number[]) => {
     try {
-      await new Promise(resolve => setTimeout(resolve, 500));
+      // Update each truck's availability to "Not Available"
+      const updatePromises = truckIds.map(truckId => 
+        fetch(`/api/trucks?id=${truckId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ availability: 'Not Available' })
+        })
+      );
+
+      await Promise.all(updatePromises);
+      
+      // Refresh available trucks
+      const response = await fetch('/api/trucks?availability=Available&limit=50');
+      if (response.ok) {
+        const data = await response.json();
+        setAvailableTrucks(data);
+      }
+
       toast.success(`${truckIds.length} truck(s) status updated to "Not Available"`);
     } catch (err) {
       toast.error("Failed to update truck status");
     }
   }, []);
+
+  const saveRouteToDatabase = useCallback(async (routeData: OptimizedRoute) => {
+    try {
+      // Create route
+      const routeResponse = await fetch('/api/routes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          routeName: `Route ${new Date().toLocaleDateString()} - ${routeData.assignedTrucks.length} trucks`,
+          totalDistance: routeData.totalDistance,
+          totalTime: routeData.totalTime,
+          totalLoad: totalLoad,
+          isQuantumOptimized: routeData.isQuantumOptimized,
+          savingsDistance: routeData.savings.distance,
+          savingsTime: routeData.savings.time,
+          status: 'active'
+        })
+      });
+
+      if (!routeResponse.ok) throw new Error('Failed to create route');
+      
+      const route = await routeResponse.json();
+      const routeId = route.id;
+
+      // Create route-truck associations
+      const routeTruckPromises = routeData.assignedTrucks.map(truck => 
+        fetch('/api/route-trucks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            routeId: routeId,
+            truckId: truck.id
+          })
+        })
+      );
+
+      await Promise.all(routeTruckPromises);
+
+      // Create pickup locations
+      const pickupLocationPromises = routeData.steps.map((step, index) => 
+        fetch('/api/pickup-locations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            routeId: routeId,
+            address: step.address,
+            loadQuantity: step.loadQuantity,
+            cropType: step.cropType,
+            priority: step.priority,
+            sequenceOrder: index + 1,
+            estimatedTime: step.estimatedTime,
+            distanceFromPrevious: step.distance
+          })
+        })
+      );
+
+      await Promise.all(pickupLocationPromises);
+
+      toast.success("Route saved to database successfully!");
+      return routeId;
+    } catch (err) {
+      toast.error("Failed to save route to database");
+      throw err;
+    }
+  }, [totalLoad]);
 
   const handleOptimizeRoute = useCallback(async () => {
     if (!validateForm()) return;
@@ -252,6 +312,9 @@ export default function RoutePlanningSection() {
 
       setOptimizedRoute(mockRoute);
       
+      // Save route to database
+      await saveRouteToDatabase(mockRoute);
+      
       // Update truck status after route assignment
       await updateTruckStatusAfterRouteAssignment(selectedTrucks.map(t => t.id));
       
@@ -268,7 +331,7 @@ export default function RoutePlanningSection() {
     } finally {
       setIsLoading(false);
     }
-  }, [validateForm, pickupLocations, selectedTrucks, updateTruckStatusAfterRouteAssignment]);
+  }, [validateForm, pickupLocations, selectedTrucks, saveRouteToDatabase, updateTruckStatusAfterRouteAssignment]);
 
   const handleSaveRoute = useCallback(async () => {
     if (!optimizedRoute) return;
@@ -276,7 +339,7 @@ export default function RoutePlanningSection() {
     try {
       toast.loading("Saving route...", { id: "save-route" });
       
-      // Simulate API call
+      // Route is already saved during optimization, so just confirm
       await new Promise(resolve => setTimeout(resolve, 1000));
       
       toast.success("Route saved successfully!", { id: "save-route" });
@@ -291,8 +354,35 @@ export default function RoutePlanningSection() {
     try {
       toast.loading(`Exporting route as ${format.toUpperCase()}...`, { id: "export-route" });
       
-      // Simulate export
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      if (format === "csv") {
+        // Generate CSV content
+        const headers = ["Step", "Address", "Crop Type", "Load (tons)", "Priority", "Distance (km)", "Time (min)"];
+        const rows = optimizedRoute.steps.map((step, index) => [
+          index + 1,
+          step.address,
+          step.cropType,
+          step.loadQuantity,
+          step.priority,
+          step.distance.toFixed(1),
+          Math.round(step.estimatedTime)
+        ]);
+        
+        const csvContent = [headers, ...rows].map(row => row.join(",")).join("\n");
+        
+        // Download CSV
+        const blob = new Blob([csvContent], { type: "text/csv" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `route-${Date.now()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } else {
+        // Simulate PDF export
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
       
       toast.success(`Route exported as ${format.toUpperCase()}!`, { id: "export-route" });
     } catch (error) {
@@ -344,15 +434,15 @@ export default function RoutePlanningSection() {
                         onChange={() => {}} // Handled by parent onClick
                       />
                       <img
-                        src={truck.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
-                        alt={truck.truck_number}
+                        src={truck.imageUrl || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
+                        alt={truck.truckNumber}
                         className="w-12 h-8 object-cover rounded"
                       />
                       <div className="flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-medium">{truck.truck_number}</span>
+                          <span className="font-medium">{truck.truckNumber}</span>
                           <Badge variant="secondary" className="text-xs">
-                            {truck.truck_type}
+                            {truck.truckType}
                           </Badge>
                         </div>
                         <p className="text-sm text-muted-foreground">
@@ -393,7 +483,7 @@ export default function RoutePlanningSection() {
                 <div className="flex flex-wrap gap-1">
                   {selectedTrucks.map((truck) => (
                     <Badge key={truck.id} variant="secondary" className="text-xs">
-                      {truck.truck_number}
+                      {truck.truckNumber}
                     </Badge>
                   ))}
                 </div>
@@ -726,10 +816,10 @@ export default function RoutePlanningSection() {
                     {optimizedRoute.assignedTrucks.map((truck) => (
                       <div key={truck.id} className="flex items-center gap-2 p-2 bg-muted rounded-lg">
                         <Badge variant="secondary" className="text-xs">
-                          {truck.truck_number}
+                          {truck.truckNumber}
                         </Badge>
                         <span className="text-xs text-muted-foreground">
-                          {truck.capacity}t • {truck.truck_type}
+                          {truck.capacity}t • {truck.truckType}
                         </span>
                       </div>
                     ))}

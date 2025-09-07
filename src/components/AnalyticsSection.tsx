@@ -37,12 +37,16 @@ interface MetricData {
   classicalSavings: number;
   fuelEfficiency: number;
   costSavings: number;
+  distanceOptimization: number;
+  capacityUtilization: number;
 }
 
 interface Insight {
-  id: string;
-  text: string;
+  id: number;
+  insightText: string;
+  insightType: "fuel" | "route" | "cost" | "efficiency";
   isPinned: boolean;
+  dateGenerated: string;
 }
 
 interface AnalyticsData {
@@ -64,7 +68,7 @@ export default function AnalyticsSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [exportLoading, setExportLoading] = useState<string | null>(null);
-  const [pinnedInsights, setPinnedInsights] = useState<Set<string>>(new Set());
+  const [pinnedInsights, setPinnedInsights] = useState<Set<number>>(new Set());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
 
   // Cache for different date ranges (using date range as key)
@@ -84,34 +88,57 @@ export default function AnalyticsSection() {
     setError(null);
 
     try {
-      // Simulate API call with mock data
-      await new Promise(resolve => setTimeout(resolve, 800));
+      // Fetch metrics
+      const startDate = format(range.from, 'yyyy-MM-dd');
+      const endDate = format(range.to, 'yyyy-MM-dd');
+      
+      const metricsResponse = await fetch(
+        `/api/analytics/metrics?start_date=${startDate}&end_date=${endDate}&limit=100&sort=date&order=asc`
+      );
+      
+      if (!metricsResponse.ok) {
+        throw new Error('Failed to fetch analytics metrics');
+      }
+      
+      const metrics = await metricsResponse.json();
 
-      const mockData: AnalyticsData = {
-        metrics: generateMockMetrics(range),
-        insights: [
-          {
-            id: "1",
-            text: `Quantum routes reduced average travel time by 23% in the selected period (${format(range.from, 'MMM dd')} - ${format(range.to, 'MMM dd')})`,
-            isPinned: false
-          },
-          {
-            id: "2", 
-            text: "Fuel efficiency improved by 18% compared to classical routing",
-            isPinned: false
-          },
-          {
-            id: "3",
-            text: `Cost savings reached $${Math.floor(Math.random() * 50000 + 30000).toLocaleString()} through optimized route planning`,
-            isPinned: false
-          }
-        ]
+      // Fetch insights
+      const insightsResponse = await fetch('/api/analytics/insights?limit=20&sort=dateGenerated&order=desc');
+      
+      if (!insightsResponse.ok) {
+        throw new Error('Failed to fetch performance insights');
+      }
+      
+      const insights = await insightsResponse.json();
+
+      const analyticsData: AnalyticsData = {
+        metrics: metrics.map((metric: any) => ({
+          date: format(new Date(metric.date), 'MMM dd'),
+          quantumSavings: metric.quantumSavings || 0,
+          classicalSavings: metric.classicalSavings || 0,
+          fuelEfficiency: metric.fuelEfficiency || 0,
+          costSavings: metric.costSavings || 0,
+          distanceOptimization: metric.distanceOptimization || 0,
+          capacityUtilization: metric.capacityUtilization || 0
+        })),
+        insights: insights.map((insight: any) => ({
+          id: insight.id,
+          insightText: insight.insightText,
+          insightType: insight.insightType,
+          isPinned: insight.isPinned,
+          dateGenerated: insight.dateGenerated
+        }))
       };
 
-      setData(mockData);
-      setDataCache(prev => ({ ...prev, [cacheKey]: mockData }));
+      // Update pinned insights state
+      const pinned = new Set(insights.filter((insight: any) => insight.isPinned).map((insight: any) => insight.id));
+      setPinnedInsights(pinned);
+
+      setData(analyticsData);
+      setDataCache(prev => ({ ...prev, [cacheKey]: analyticsData }));
     } catch (err) {
       setError("Failed to load analytics data. Please try again.");
+      toast.error("Failed to load analytics data");
     } finally {
       setLoading(false);
     }
@@ -120,26 +147,6 @@ export default function AnalyticsSection() {
   useEffect(() => {
     fetchAnalytics(dateRange);
   }, [dateRange, fetchAnalytics]);
-
-  const generateMockMetrics = (range: DateRange): MetricData[] => {
-    const days = Math.ceil((range.to.getTime() - range.from.getTime()) / (1000 * 60 * 60 * 24));
-    const metrics: MetricData[] = [];
-    
-    for (let i = 0; i <= Math.min(days, 30); i++) {
-      const date = new Date(range.from);
-      date.setDate(date.getDate() + i);
-      
-      metrics.push({
-        date: format(date, 'MMM dd'),
-        quantumSavings: Math.floor(Math.random() * 5000) + 3000,
-        classicalSavings: Math.floor(Math.random() * 3000) + 2000,
-        fuelEfficiency: Math.floor(Math.random() * 30) + 70,
-        costSavings: Math.floor(Math.random() * 20000) + 15000
-      });
-    }
-    
-    return metrics;
-  };
 
   const handleDateRangeChange = (newRange: DateRange | undefined) => {
     if (newRange?.from && newRange?.to) {
@@ -184,13 +191,15 @@ export default function AnalyticsSection() {
   const generateCSV = (): string => {
     if (!data?.metrics) return "";
     
-    const headers = ["Date", "Quantum Savings", "Classical Savings", "Fuel Efficiency", "Cost Savings"];
+    const headers = ["Date", "Quantum Savings", "Classical Savings", "Fuel Efficiency", "Cost Savings", "Distance Optimization", "Capacity Utilization"];
     const rows = data.metrics.map(metric => [
       metric.date,
       metric.quantumSavings,
       metric.classicalSavings,
       metric.fuelEfficiency,
-      metric.costSavings
+      metric.costSavings,
+      metric.distanceOptimization,
+      metric.capacityUtilization
     ]);
     
     return [headers, ...rows].map(row => row.join(",")).join("\n");
@@ -208,16 +217,45 @@ export default function AnalyticsSection() {
     URL.revokeObjectURL(url);
   };
 
-  const toggleInsightPin = (insightId: string) => {
-    setPinnedInsights(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(insightId)) {
-        newSet.delete(insightId);
-      } else {
-        newSet.add(insightId);
+  const toggleInsightPin = async (insightId: number) => {
+    try {
+      const response = await fetch(`/api/analytics/insights/${insightId}/pin`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' }
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to toggle insight pin');
       }
-      return newSet;
-    });
+
+      const updatedInsight = await response.json();
+
+      // Update local state
+      setPinnedInsights(prev => {
+        const newSet = new Set(prev);
+        if (updatedInsight.isPinned) {
+          newSet.add(insightId);
+        } else {
+          newSet.delete(insightId);
+        }
+        return newSet;
+      });
+
+      // Update insights in data
+      if (data) {
+        setData(prev => ({
+          ...prev!,
+          insights: prev!.insights.map(insight => 
+            insight.id === insightId ? { ...insight, isPinned: updatedInsight.isPinned } : insight
+          )
+        }));
+      }
+
+      toast.success(`Insight ${updatedInsight.isPinned ? 'pinned' : 'unpinned'} successfully`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to toggle insight pin");
+    }
   };
 
   const handleRetry = () => {
@@ -374,7 +412,7 @@ export default function AnalyticsSection() {
                   <Skeleton className="h-4 w-24 bg-muted" />
                 </div>
               </div>
-            ) : data?.metrics ? (
+            ) : data?.metrics && data.metrics.length > 0 ? (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={data.metrics} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -414,7 +452,7 @@ export default function AnalyticsSection() {
               <div className="flex items-center justify-center h-[300px] text-muted-foreground">
                 <div className="text-center">
                   <ChartColumn className="h-8 w-8 mx-auto mb-2" />
-                  <p>No data available</p>
+                  <p>No data available for selected date range</p>
                 </div>
               </div>
             )}
@@ -438,7 +476,7 @@ export default function AnalyticsSection() {
                 <Skeleton className="h-[300px] w-full bg-muted" />
                 <Skeleton className="h-8 w-full bg-muted" />
               </div>
-            ) : data?.metrics ? (
+            ) : data?.metrics && data.metrics.length > 0 ? (
               <ResponsiveContainer width="100%" height={320}>
                 <ComposedChart data={data.metrics} margin={{ top: 20, right: 30, left: 20, bottom: 60 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -495,7 +533,7 @@ export default function AnalyticsSection() {
               <div className="flex items-center justify-center h-[320px] text-muted-foreground">
                 <div className="text-center">
                   <ChartSpline className="h-8 w-8 mx-auto mb-2" />
-                  <p>No data available</p>
+                  <p>No data available for selected date range</p>
                 </div>
               </div>
             )}
@@ -528,18 +566,28 @@ export default function AnalyticsSection() {
                   key={insight.id}
                   className="flex items-start justify-between p-4 rounded-lg bg-muted/50 border border-border"
                 >
-                  <p className="text-foreground flex-1 pr-4">{insight.text}</p>
+                  <div className="flex-1 pr-4">
+                    <div className="flex items-center gap-2 mb-2">
+                      <Badge variant="outline" className="text-xs">
+                        {insight.insightType}
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">
+                        {format(new Date(insight.dateGenerated), 'MMM dd, yyyy')}
+                      </span>
+                    </div>
+                    <p className="text-foreground">{insight.insightText}</p>
+                  </div>
                   <Button
-                    variant={pinnedInsights.has(insight.id) ? "default" : "ghost"}
+                    variant={insight.isPinned ? "default" : "ghost"}
                     size="sm"
                     onClick={() => toggleInsightPin(insight.id)}
                     className={
-                      pinnedInsights.has(insight.id)
+                      insight.isPinned
                         ? "bg-primary text-primary-foreground hover:bg-primary/90 shrink-0"
                         : "text-muted-foreground hover:text-foreground hover:bg-accent shrink-0"
                     }
                   >
-                    {pinnedInsights.has(insight.id) ? "Pinned" : "Pin"}
+                    {insight.isPinned ? "Pinned" : "Pin"}
                   </Button>
                 </div>
               ))}

@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Progress } from "@/components/ui/progress";
 import { 
   Truck, 
@@ -21,27 +20,27 @@ import {
 import { toast } from "sonner";
 
 interface Truck {
-  id: string;
-  truck_number: string;
-  image_url?: string;
+  id: number;
+  truckNumber: string;
+  imageUrl?: string;
   capacity: number;
-  truck_type: "Standard" | "Electric" | "Heavy Duty";
+  truckType: "Standard" | "Electric" | "Heavy Duty";
   availability: "Available" | "Not Available";
 }
 
 interface ShipmentOrder {
-  id: string;
-  order_id: string;
-  pickup_point: string;
+  id: number;
+  orderId: string;
+  pickupPoint: string;
   date: string;
   status: "reached" | "not_reached";
 }
 
 interface AddTruckFormData {
-  truck_number: string;
+  truckNumber: string;
   capacity: number;
-  truck_type: "Standard" | "Electric" | "Heavy Duty";
-  image_url?: string;
+  truckType: "Standard" | "Electric" | "Heavy Duty";
+  imageUrl?: string;
 }
 
 export default function TruckManagementSection() {
@@ -50,7 +49,7 @@ export default function TruckManagementSection() {
   const [trucks, setTrucks] = useState<Truck[]>([]);
   const [shipmentOrders, setShipmentOrders] = useState<ShipmentOrder[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<"truck_number" | "availability">("truck_number");
+  const [sortBy, setSortBy] = useState<"truckNumber" | "availability">("truckNumber");
   const [filterBy, setFilterBy] = useState<"all" | "Available" | "Not Available">("all");
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
@@ -64,106 +63,48 @@ export default function TruckManagementSection() {
   const ordersPerPage = 10;
 
   const [addTruckForm, setAddTruckForm] = useState<AddTruckFormData>({
-    truck_number: "",
+    truckNumber: "",
     capacity: 0,
-    truck_type: "Standard",
-    image_url: ""
+    truckType: "Standard",
+    imageUrl: ""
   });
 
-  // Mock data for demonstration
-  const mockTrucks: Truck[] = [
-    {
-      id: "1",
-      truck_number: "TR001",
-      image_url: "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop",
-      capacity: 25,
-      truck_type: "Standard",
-      availability: "Available"
-    },
-    {
-      id: "2",
-      truck_number: "TR002",
-      image_url: "https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=400&h=250&fit=crop",
-      capacity: 30,
-      truck_type: "Electric",
-      availability: "Not Available"
-    },
-    {
-      id: "3",
-      truck_number: "TR003",
-      image_url: "https://images.unsplash.com/photo-1593642532973-d31b6557fa68?w=400&h=250&fit=crop",
-      capacity: 40,
-      truck_type: "Heavy Duty",
-      availability: "Available"
-    }
-  ];
+  // Fetch trucks from API
+  const fetchTrucks = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery) params.append('search', searchQuery);
+      if (filterBy !== 'all') params.append('availability', filterBy);
+      params.append('sort', sortBy);
+      params.append('limit', '50');
 
-  const mockOrders: ShipmentOrder[] = [
-    {
-      id: "1",
-      order_id: "ORD001",
-      pickup_point: "Warehouse A",
-      date: "2024-01-15",
-      status: "reached"
-    },
-    {
-      id: "2",
-      order_id: "ORD002",
-      pickup_point: "Distribution Center B",
-      date: "2024-01-16",
-      status: "not_reached"
-    },
-    {
-      id: "3",
-      order_id: "ORD003",
-      pickup_point: "Factory C",
-      date: "2024-01-17",
-      status: "reached"
+      const response = await fetch(`/api/trucks?${params.toString()}`);
+      if (!response.ok) throw new Error('Failed to fetch trucks');
+      
+      const data = await response.json();
+      setTrucks(data);
+      setError(null);
+    } catch (err) {
+      setError("Failed to load trucks");
+      toast.error("Failed to load trucks");
+    } finally {
+      setIsLoading(false);
     }
-  ];
-
-  // Calculate truck availability based on shipment orders
-  const calculateTruckAvailability = useCallback((truckId: string, orders: ShipmentOrder[]) => {
-    const truckOrders = orders.filter(order => order.id === truckId); // In reality, this would filter by truck_id
-    if (truckOrders.length === 0) return "Available";
-    
-    // If any order is "not_reached", truck is "Not Available"
-    const hasUnreachedOrders = truckOrders.some(order => order.status === "not_reached");
-    return hasUnreachedOrders ? "Not Available" : "Available";
-  }, []);
+  }, [searchQuery, filterBy, sortBy]);
 
   useEffect(() => {
-    // Simulate API call
-    const fetchTrucks = async () => {
-      setIsLoading(true);
-      try {
-        // Simulate network delay
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        
-        // Update truck availability based on shipment orders
-        const trucksWithUpdatedStatus = mockTrucks.map(truck => ({
-          ...truck,
-          availability: calculateTruckAvailability(truck.id, mockOrders) as "Available" | "Not Available"
-        }));
-        
-        setTrucks(trucksWithUpdatedStatus);
-        setError(null);
-      } catch (err) {
-        setError("Failed to load trucks");
-        toast.error("Failed to load trucks");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
     fetchTrucks();
-  }, [calculateTruckAvailability]);
+  }, [fetchTrucks]);
 
-  const fetchShipmentOrders = useCallback(async (truckId: string) => {
+  const fetchShipmentOrders = useCallback(async (truckId: number) => {
     setIsLoadingOrders(true);
     try {
-      await new Promise(resolve => setTimeout(resolve, 500));
-      setShipmentOrders(mockOrders);
+      const response = await fetch(`/api/trucks/${truckId}/shipment-orders?limit=50`);
+      if (!response.ok) throw new Error('Failed to fetch orders');
+      
+      const data = await response.json();
+      setShipmentOrders(data);
     } catch (err) {
       toast.error("Failed to load shipment orders");
     } finally {
@@ -184,22 +125,10 @@ export default function TruckManagementSection() {
     setEditValues({});
   }, []);
 
-  const filteredAndSortedTrucks = trucks
-    .filter(truck => {
-      const matchesSearch = truck.truck_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          truck.truck_type.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesFilter = filterBy === "all" || truck.availability === filterBy;
-      return matchesSearch && matchesFilter;
-    })
-    .sort((a, b) => {
-      if (sortBy === "truck_number") {
-        return a.truck_number.localeCompare(b.truck_number);
-      }
-      return a.availability.localeCompare(b.availability);
-    });
+  const filteredAndSortedTrucks = trucks;
 
   const handleAddTruck = async () => {
-    if (!addTruckForm.truck_number.trim()) {
+    if (!addTruckForm.truckNumber.trim()) {
       toast.error("Truck number is required");
       return;
     }
@@ -219,26 +148,34 @@ export default function TruckManagementSection() {
         await new Promise(resolve => setTimeout(resolve, 100));
       }
 
-      const newTruck: Truck = {
-        id: Date.now().toString(),
-        truck_number: addTruckForm.truck_number,
-        image_url: addTruckForm.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop",
-        capacity: addTruckForm.capacity,
-        truck_type: addTruckForm.truck_type,
-        availability: "Available"
-      };
+      const response = await fetch('/api/trucks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          truckNumber: addTruckForm.truckNumber,
+          capacity: addTruckForm.capacity,
+          truckType: addTruckForm.truckType,
+          imageUrl: addTruckForm.imageUrl || undefined
+        })
+      });
 
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to add truck');
+      }
+
+      const newTruck = await response.json();
       setTrucks(prev => [...prev, newTruck]);
       setIsAddTruckOpen(false);
       setAddTruckForm({
-        truck_number: "",
+        truckNumber: "",
         capacity: 0,
-        truck_type: "Standard",
-        image_url: ""
+        truckType: "Standard",
+        imageUrl: ""
       });
       toast.success("Truck added successfully");
     } catch (err) {
-      toast.error("Failed to add truck");
+      toast.error(err instanceof Error ? err.message : "Failed to add truck");
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
@@ -255,7 +192,18 @@ export default function TruckManagementSection() {
     if (!selectedTruck || !editingField) return;
 
     try {
-      const updatedTruck = { ...selectedTruck, ...editValues };
+      const response = await fetch(`/api/trucks?id=${selectedTruck.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(editValues)
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to update truck');
+      }
+
+      const updatedTruck = await response.json();
       setTrucks(prev => prev.map(truck => 
         truck.id === selectedTruck.id ? updatedTruck : truck
       ));
@@ -264,7 +212,7 @@ export default function TruckManagementSection() {
       setEditValues({});
       toast.success("Truck updated successfully");
     } catch (err) {
-      toast.error("Failed to update truck");
+      toast.error(err instanceof Error ? err.message : "Failed to update truck");
     }
   }, [selectedTruck, editingField, editValues]);
 
@@ -273,39 +221,55 @@ export default function TruckManagementSection() {
     setEditValues({});
   }, []);
 
-  const handleOrderStatusToggle = useCallback(async (orderId: string, currentStatus: string) => {
+  const handleOrderStatusToggle = useCallback(async (orderId: number, currentStatus: string) => {
     const newStatus = currentStatus === "reached" ? "not_reached" : "reached";
     
-    // Optimistic update
-    setShipmentOrders(prev => prev.map(order => 
-      order.id === orderId ? { ...order, status: newStatus as "reached" | "not_reached" } : order
-    ));
-
-    // Update truck availability based on new order status
-    if (selectedTruck) {
-      const updatedOrders = shipmentOrders.map(order => 
-        order.id === orderId ? { ...order, status: newStatus as "reached" | "not_reached" } : order
-      );
-      const newAvailability = calculateTruckAvailability(selectedTruck.id, updatedOrders);
-      
-      setTrucks(prev => prev.map(truck => 
-        truck.id === selectedTruck.id ? { ...truck, availability: newAvailability as "Available" | "Not Available" } : truck
-      ));
-      setSelectedTruck(prev => prev ? { ...prev, availability: newAvailability as "Available" | "Not Available" } : null);
-    }
-
     try {
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 500));
+      const response = await fetch(`/api/shipment-orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus })
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to update order status');
+      }
+
+      // Optimistic update
+      setShipmentOrders(prev => prev.map(order => 
+        order.id === orderId ? { ...order, status: newStatus as "reached" | "not_reached" } : order
+      ));
+
+      // Update truck availability based on new order status
+      if (selectedTruck) {
+        const updatedOrders = shipmentOrders.map(order => 
+          order.id === orderId ? { ...order, status: newStatus as "reached" | "not_reached" } : order
+        );
+        const hasUnreachedOrders = updatedOrders.some(order => order.status === "not_reached");
+        const newAvailability = hasUnreachedOrders ? "Not Available" : "Available";
+        
+        // Update truck availability via API
+        const truckResponse = await fetch(`/api/trucks?id=${selectedTruck.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ availability: newAvailability })
+        });
+
+        if (truckResponse.ok) {
+          const updatedTruck = await truckResponse.json();
+          setTrucks(prev => prev.map(truck => 
+            truck.id === selectedTruck.id ? updatedTruck : truck
+          ));
+          setSelectedTruck(updatedTruck);
+        }
+      }
+
       toast.success(`Order status updated to ${newStatus.replace("_", " ")}`);
     } catch (err) {
-      // Rollback on error
-      setShipmentOrders(prev => prev.map(order => 
-        order.id === orderId ? { ...order, status: currentStatus as "reached" | "not_reached" } : order
-      ));
-      toast.error("Failed to update order status");
+      toast.error(err instanceof Error ? err.message : "Failed to update order status");
     }
-  }, [selectedTruck, shipmentOrders, calculateTruckAvailability]);
+  }, [selectedTruck, shipmentOrders]);
 
   const paginatedOrders = shipmentOrders.slice(
     (currentPage - 1) * ordersPerPage,
@@ -320,8 +284,8 @@ export default function TruckManagementSection() {
       headers.join(","),
       ...shipmentOrders.map((order, index) => [
         index + 1,
-        order.order_id,
-        order.pickup_point,
+        order.orderId,
+        order.pickupPoint,
         order.date,
         order.status.replace("_", " ")
       ].join(","))
@@ -331,7 +295,7 @@ export default function TruckManagementSection() {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `truck-${selectedTruck?.truck_number}-orders.csv`;
+    a.download = `truck-${selectedTruck?.truckNumber}-orders.csv`;
     a.click();
     window.URL.revokeObjectURL(url);
     toast.success("Orders exported to CSV");
@@ -368,7 +332,7 @@ export default function TruckManagementSection() {
             <Button variant="outline" onClick={handleBackToList}>
               ← Back to List
             </Button>
-            <h2 className="text-2xl font-heading font-bold">Fleet Management - {selectedTruck.truck_number}</h2>
+            <h2 className="text-2xl font-heading font-bold">Fleet Management - {selectedTruck.truckNumber}</h2>
           </div>
           <Button onClick={exportToCSV} variant="outline">
             Export CSV
@@ -382,8 +346,8 @@ export default function TruckManagementSection() {
               {/* Left: Truck Image */}
               <div className="space-y-4">
                 <img
-                  src={selectedTruck.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
-                  alt={selectedTruck.truck_number}
+                  src={selectedTruck.imageUrl || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
+                  alt={selectedTruck.truckNumber}
                   className="w-full aspect-video object-cover rounded-lg"
                 />
               </div>
@@ -421,8 +385,8 @@ export default function TruckManagementSection() {
                     <div className="flex items-center justify-between">
                       <Label className="text-sm font-medium">Truck Type</Label>
                       <div className="flex items-center space-x-2">
-                        {selectedTruck.truck_type === "Electric" && <TruckElectric className="w-4 h-4 text-green-500" />}
-                        <Badge variant="secondary">{selectedTruck.truck_type}</Badge>
+                        {selectedTruck.truckType === "Electric" && <TruckElectric className="w-4 h-4 text-green-500" />}
+                        <Badge variant="secondary">{selectedTruck.truckType}</Badge>
                       </div>
                     </div>
 
@@ -482,8 +446,8 @@ export default function TruckManagementSection() {
                     {paginatedOrders.map((order, index) => (
                       <TableRow key={order.id}>
                         <TableCell>{(currentPage - 1) * ordersPerPage + index + 1}</TableCell>
-                        <TableCell className="font-medium">{order.order_id}</TableCell>
-                        <TableCell>{order.pickup_point}</TableCell>
+                        <TableCell className="font-medium">{order.orderId}</TableCell>
+                        <TableCell>{order.pickupPoint}</TableCell>
                         <TableCell>{new Date(order.date).toLocaleDateString()}</TableCell>
                         <TableCell>
                           <div className="flex items-center space-x-2">
@@ -558,7 +522,7 @@ export default function TruckManagementSection() {
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="truck_number">Truck Number</SelectItem>
+                  <SelectItem value="truckNumber">Truck Number</SelectItem>
                   <SelectItem value="availability">Availability</SelectItem>
                 </SelectContent>
               </Select>
@@ -589,8 +553,8 @@ export default function TruckManagementSection() {
               <div className="flex items-center space-x-6">
                 <div className="relative flex-shrink-0">
                   <img
-                    src={truck.image_url || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
-                    alt={truck.truck_number}
+                    src={truck.imageUrl || "https://images.unsplash.com/photo-1601584115197-04ecc0da31d7?w=400&h=250&fit=crop"}
+                    alt={truck.truckNumber}
                     className="w-32 h-20 object-cover rounded-lg"
                   />
                   <Badge 
@@ -602,15 +566,15 @@ export default function TruckManagementSection() {
                 </div>
                 <div className="flex-1 space-y-2">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-semibold">{truck.truck_number}</h3>
-                    {truck.truck_type === "Electric" && (
+                    <h3 className="text-lg font-semibold">{truck.truckNumber}</h3>
+                    {truck.truckType === "Electric" && (
                       <TruckElectric className="w-5 h-5 text-green-500" />
                     )}
                   </div>
                   <div className="flex items-center space-x-4 text-sm text-muted-foreground">
                     <div className="flex items-center space-x-2">
                       <Truck className="w-4 h-4" />
-                      <span>{truck.truck_type}</span>
+                      <span>{truck.truckType}</span>
                     </div>
                     <div>
                       Capacity: {truck.capacity} tons
@@ -650,8 +614,8 @@ export default function TruckManagementSection() {
               <Label htmlFor="truck_number">Truck Number *</Label>
               <Input
                 id="truck_number"
-                value={addTruckForm.truck_number}
-                onChange={(e) => setAddTruckForm(prev => ({ ...prev, truck_number: e.target.value }))}
+                value={addTruckForm.truckNumber}
+                onChange={(e) => setAddTruckForm(prev => ({ ...prev, truckNumber: e.target.value }))}
                 placeholder="e.g., TR004"
                 required
               />
@@ -659,8 +623,8 @@ export default function TruckManagementSection() {
             <div>
               <Label htmlFor="truck_type">Truck Type</Label>
               <Select 
-                value={addTruckForm.truck_type} 
-                onValueChange={(value) => setAddTruckForm(prev => ({ ...prev, truck_type: value as typeof addTruckForm.truck_type }))}
+                value={addTruckForm.truckType} 
+                onValueChange={(value) => setAddTruckForm(prev => ({ ...prev, truckType: value as typeof addTruckForm.truckType }))}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -688,8 +652,8 @@ export default function TruckManagementSection() {
               <Label htmlFor="image_url">Image URL (optional)</Label>
               <Input
                 id="image_url"
-                value={addTruckForm.image_url}
-                onChange={(e) => setAddTruckForm(prev => ({ ...prev, image_url: e.target.value }))}
+                value={addTruckForm.imageUrl}
+                onChange={(e) => setAddTruckForm(prev => ({ ...prev, imageUrl: e.target.value }))}
                 placeholder="https://images.unsplash.com/..."
               />
             </div>
