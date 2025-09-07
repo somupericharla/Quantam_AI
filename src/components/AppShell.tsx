@@ -11,6 +11,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { authClient, useSession } from '@/lib/auth-client';
+import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 
 // Import actual components (using default imports)
 import { FleetDashboard } from '@/components/DashboardSection';
@@ -21,6 +24,8 @@ import RoutePlanningSection from '@/components/RoutePlanningSection';
 export const AppShell = () => {
   const [activeSection, setActiveSection] = useState('dashboard');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const { data: session, refetch } = useSession();
+  const router = useRouter();
 
   const navigationItems = [
     { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
@@ -44,9 +49,16 @@ export const AppShell = () => {
     }
   };
 
-  const handleLogout = () => {
-    // Implement logout logic here
-    console.log('User logged out');
+  const handleLogout = async () => {
+    const { error } = await authClient.signOut();
+    if (error?.code) {
+      toast.error('Failed to logout: ' + error.code);
+    } else {
+      localStorage.removeItem("bearer_token");
+      refetch(); // Update session state
+      toast.success('Successfully logged out');
+      router.push("/");
+    }
   };
 
   return (
