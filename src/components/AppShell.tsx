@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import { FleetDashboard } from '@/components/DashboardSection';
 import TruckManagementSection from '@/components/TruckManagementSection';
 import AnalyticsSection from '@/components/AnalyticsSection';
+import TruckPlansSection from '@/components/TruckPlansSection';
 import RoutePlanningSection from '@/components/RoutePlanningSection';
 
 export const AppShell = () => {
@@ -32,6 +33,7 @@ export const AppShell = () => {
     { id: 'trucks', label: 'Truck Management', icon: Truck },
     { id: 'analytics', label: 'Analytics & Reporting', icon: BarChart3 },
     { id: 'routing', label: 'Route Planning', icon: MapPin },
+    { id: 'plans', label: 'Truck Plans (DB)', icon: Route },
   ];
 
   const renderActiveSection = () => {
@@ -44,6 +46,8 @@ export const AppShell = () => {
         return <AnalyticsSection />;
       case 'routing':
         return <RoutePlanningSection />;
+      case 'plans':
+        return <TruckPlansSection />;
       default:
         return <FleetDashboard />;
     }

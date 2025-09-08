@@ -143,3 +143,40 @@ export const verification = sqliteTable("verification", {
     () => new Date(),
   ),
 });
+
+// Truck Routes: stores ordered location names per truck
+export const truckRoutes = sqliteTable('truck_routes', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  truckId: integer('truck_id').references(() => trucks.id),
+  routeOrder: integer('route_order').notNull(),
+  locationName: text('location_name').notNull(),
+  // Optional cached coordinates for quick retrieval after geocoding
+  latitude: real('latitude'),
+  longitude: real('longitude'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// Geocoded Locations: cache lat/lng per unique location name
+export const geocodedLocations = sqliteTable('geocoded_locations', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  locationName: text('location_name').notNull(),
+  latitude: real('latitude').notNull(),
+  longitude: real('longitude').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+// Stores per-truck parsed plan output from beta_parser.py
+export const truckPlans = sqliteTable('truck_plans', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  // e.g., "Truck 1", "Truck 2"
+  truckKey: text('truck_key').notNull().unique(),
+  // Store structures as JSON strings to preserve exact shape
+  routeJson: text('route_json').notNull(),
+  stepsJson: text('steps_json').notNull(),
+  constraintsJson: text('constraints_json').notNull(),
+  summaryJson: text('summary_json').notNull(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});

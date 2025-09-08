@@ -14,6 +14,7 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
+import Script from "next/script";
 
 interface PickupLocation {
   id: string;
@@ -85,6 +86,11 @@ export default function RoutePlanningSection() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [mapView, setMapView] = useState<"quantum" | "classical">("quantum");
 
+  // Truck plans fetched from DB (beta_parser output persisted in MongoDB)
+  const [truckPlans, setTruckPlans] = useState<Record<string, any>>({});
+  const [loadingPlans, setLoadingPlans] = useState(false);
+  const [plansError, setPlansError] = useState<string | null>(null);
+
   // Fetch available trucks from API
   useEffect(() => {
     const fetchAvailableTrucks = async () => {
@@ -103,6 +109,25 @@ export default function RoutePlanningSection() {
     };
 
     fetchAvailableTrucks();
+  }, []);
+
+  // Load stored plans dynamically from DB
+  useEffect(() => {
+    const loadPlans = async () => {
+      setLoadingPlans(true);
+      setPlansError(null);
+      try {
+        const res = await fetch('/api/truck-plans', { cache: 'no-store' });
+        if (!res.ok) throw new Error('Failed to fetch plans');
+        const data = await res.json();
+        setTruckPlans(data || {});
+      } catch (e: any) {
+        setPlansError(e?.message || 'Error loading plans');
+      } finally {
+        setLoadingPlans(false);
+      }
+    };
+    loadPlans();
   }, []);
 
   const totalCapacity = useMemo(() => {
@@ -311,6 +336,18 @@ export default function RoutePlanningSection() {
       };
 
       setOptimizedRoute(mockRoute);
+
+      // Persist simple ordered locations for the first selected truck as an example
+      if (selectedTrucks.length > 0) {
+        try {
+          const locations = mockRoute.steps.map(s => s.address);
+          await fetch('/api/truck-routes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ truckId: selectedTrucks[0].id, locations })
+          });
+        } catch (_) {}
+      }
       
       // Save route to database
       await saveRouteToDatabase(mockRoute);
@@ -737,30 +774,9 @@ export default function RoutePlanningSection() {
           </CardHeader>
           <CardContent className="flex-1 flex items-center justify-center">
             {optimizedRoute ? (
-              <div className="w-full h-full min-h-[300px] bg-muted rounded-lg flex items-center justify-center relative">
-                <div className="text-center space-y-2">
-                  <Map className="h-16 w-16 text-primary mx-auto" />
-                  <p className="text-sm text-muted-foreground">
-                    Interactive map showing {mapView} optimized route for {optimizedRoute.assignedTrucks.length} truck(s)
-                  </p>
-                  <div className="flex items-center justify-center gap-4 mt-4">
-                    {optimizedRoute.steps.slice(0, 5).map((step, index) => (
-                      <div key={step.id} className="flex items-center gap-1">
-                        <div className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center font-medium">
-                          {index + 1}
-                        </div>
-                        <span className="text-xs text-muted-foreground max-w-20 truncate">
-                          {step.address}
-                        </span>
-                      </div>
-                    ))}
-                    {optimizedRoute.steps.length > 5 && (
-                      <span className="text-xs text-muted-foreground">
-                        +{optimizedRoute.steps.length - 5} more
-                      </span>
-                    )}
-                  </div>
-                </div>
+              <div className="w-full h-full min-h-[300px] rounded-lg relative">
+                <div id="map" className="w-full h-[360px] rounded-lg" />
+                <MapRenderer />
               </div>
             ) : (
               <div className="text-center space-y-2">
@@ -774,7 +790,7 @@ export default function RoutePlanningSection() {
         </Card>
 
         {/* Route Summary */}
-        {optimizedRoute && (
+        {(optimizedRoute || Object.keys(truckPlans).length > 0) && (
           <Card className="bg-card border-border">
             <CardHeader className="pb-4">
               <div className="flex items-center justify-between">
@@ -783,50 +799,135 @@ export default function RoutePlanningSection() {
                   Route Summary
                 </CardTitle>
                 <div className="flex items-center gap-2">
-                  <Button
-                    onClick={handleSaveRoute}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Save Route
-                  </Button>
-                  <Button
-                    onClick={() => handleExportRoute("pdf")}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Export PDF
-                  </Button>
-                  <Button
-                    onClick={() => handleExportRoute("csv")}
-                    size="sm"
-                    variant="outline"
-                  >
-                    Export CSV
-                  </Button>
+                  {optimizedRoute && (
+                    <>
+                      <Button onClick={handleSaveRoute} size="sm" variant="outline">Save Route</Button>
+                      <Button onClick={() => handleExportRoute("pdf") } size="sm" variant="outline">Export PDF</Button>
+                      <Button onClick={() => handleExportRoute("csv") } size="sm" variant="outline">Export CSV</Button>
+                    </>
+                  )}
                 </div>
               </div>
             </CardHeader>
             <CardContent>
               <div className="space-y-4">
-                {/* Assigned Trucks */}
-                <div className="space-y-2">
-                  <h4 className="font-medium text-card-foreground">Assigned Trucks</h4>
-                  <div className="flex flex-wrap gap-2">
-                    {optimizedRoute.assignedTrucks.map((truck) => (
-                      <div key={truck.id} className="flex items-center gap-2 p-2 bg-muted rounded-lg">
-                        <Badge variant="secondary" className="text-xs">
-                          {truck.truckNumber}
-                        </Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {truck.capacity}t • {truck.truckType}
-                        </span>
+                {optimizedRoute && (
+                  <>
+                    {/* Assigned Trucks */}
+                    <div className="space-y-2">
+                      <h4 className="font-medium text-card-foreground">Assigned Trucks</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {optimizedRoute.assignedTrucks.map((truck) => (
+                          <div key={truck.id} className="flex items-center gap-2 p-2 bg-muted rounded-lg">
+                            <Badge variant="secondary" className="text-xs">{truck.truckNumber}</Badge>
+                            <span className="text-xs text-muted-foreground">{truck.capacity}t • {truck.truckType}</span>
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </div>
+                    </div>
+                    <Separator />
+                  </>
+                )}
 
-                <Separator />
+                {/* Database Truck Plans (fully dynamic) */}
+                <div className="space-y-3">
+                  <h4 className="font-medium text-card-foreground">Truck Plans (from database)</h4>
+                  {loadingPlans && (
+                    <div className="text-sm text-muted-foreground">Loading plans…</div>
+                  )}
+                  {plansError && (
+                    <div className="text-sm text-destructive">{plansError}</div>
+                  )}
+                  {Object.keys(truckPlans).length === 0 && !loadingPlans && !plansError && (
+                    <div className="text-sm text-muted-foreground">No plans found. Use /api/admin/reset or /api/truck-plans to load data.</div>
+                  )}
+
+                  {Object.entries(truckPlans).map(([truckKey, plan]: any) => {
+                    const flags = plan?.constraints?.flags || [];
+                    const violations = plan?.summary?.violations || [];
+                    return (
+                      <div key={truckKey} className="p-3 bg-muted rounded-lg space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="font-medium text-card-foreground">{truckKey}</div>
+                          <div className="flex gap-2 flex-wrap">
+                            {plan?.summary?.type && (
+                              <Badge variant="secondary" className="text-xs">{plan.summary.type}</Badge>
+                            )}
+                            {typeof plan?.summary?.capacity_t === 'number' && (
+                              <Badge variant="secondary" className="text-xs">Capacity: {plan.summary.capacity_t}t</Badge>
+                            )}
+                            {typeof plan?.summary?.load_t === 'number' && (
+                              <Badge variant="secondary" className="text-xs">Load: {plan.summary.load_t}t</Badge>
+                            )}
+                            {typeof plan?.summary?.total_distance_km_estimated === 'number' && (
+                              <Badge variant="secondary" className="text-xs">Dist: {plan.summary.total_distance_km_estimated} km</Badge>
+                            )}
+                            {typeof plan?.summary?.total_time_min_estimated === 'number' && (
+                              <Badge variant="secondary" className="text-xs">Time: {plan.summary.total_time_min_estimated} min</Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-sm font-medium text-card-foreground">Route</div>
+                          <div className="flex flex-wrap gap-2 text-sm text-muted-foreground">
+                            {plan?.route?.map((stop: string, idx: number) => (
+                              <div key={idx} className="flex items-center gap-2">
+                                <span className="w-6 h-6 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center">{idx + 1}</span>
+                                <span>{stop}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="text-sm font-medium text-card-foreground">Steps</div>
+                          <div className="space-y-1 text-sm">
+                            {plan?.steps?.map((s: any) => (
+                              <div key={s.step} className="p-2 rounded bg-background/50 flex items-center justify-between">
+                                <div>
+                                  <span className="font-medium mr-2">#{s.step}</span>
+                                  {s.action}: {s.from} → {s.to}
+                                </div>
+                                {s.notes && <span className="text-muted-foreground">{s.notes}</span>}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div className="space-y-1 text-sm">
+                            <div className="text-sm font-medium text-card-foreground">Constraints</div>
+                            {typeof plan?.constraints?.utilization_pct === 'number' && (
+                              <div>Utilization: {plan.constraints.utilization_pct}%</div>
+                            )}
+                            {typeof plan?.constraints?.time_window_min === 'number' && (
+                              <div>Time Window: {plan.constraints.time_window_min} min</div>
+                            )}
+                            {flags.map((f: any, i: number) => (
+                              <div key={i} className="flex items-center gap-2">
+                                <Badge className={f.level === 'error' ? 'bg-red-500/20 text-red-400' : f.level === 'warn' ? 'bg-yellow-500/20 text-yellow-400' : 'bg-green-500/20 text-green-400'}>
+                                  {f.level}
+                                </Badge>
+                                <span className="text-muted-foreground">{f.message}</span>
+                              </div>
+                            ))}
+                          </div>
+                          <div className="space-y-1 text-sm">
+                            <div className="text-sm font-medium text-card-foreground">Violations</div>
+                            {(violations || []).length === 0 ? (
+                              <div className="text-muted-foreground">None</div>
+                            ) : (
+                              violations.map((v: any, i: number) => (
+                                <div key={i} className="text-red-400">{String(v)}</div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
 
                 {/* Route Stats */}
                 <div className="grid grid-cols-3 gap-4">
@@ -908,4 +1009,58 @@ export default function RoutePlanningSection() {
       </div>
     </div>
   );
+}
+
+// Lightweight map renderer that fetches stored truck routes and draws polylines
+function MapRenderer() {
+  const init = useCallback(async () => {
+    // Wait for google to be available
+    const waitForGoogle = () => new Promise<void>((resolve) => {
+      const check = () => {
+        // @ts-ignore
+        if (typeof window !== 'undefined' && (window as any).google?.maps) resolve();
+        else setTimeout(check, 200);
+      };
+      check();
+    });
+    await waitForGoogle();
+
+    // @ts-ignore
+    const googleMaps = (window as any).google.maps;
+    const mapEl = document.getElementById('map') as HTMLElement | null;
+    if (!mapEl) return;
+
+    const map = new googleMaps.Map(mapEl, {
+      zoom: 8,
+      center: { lat: 16.5449, lng: 81.5212 }, // Default center
+    });
+
+    const res = await fetch('/api/truck-routes');
+    if (!res.ok) return;
+    const truckRoutes: Array<{ truckId: number; coordinates: Array<{ lat: number; lng: number }> }> = await res.json();
+
+    const colors = ['#FF0000', '#0000FF', '#00AA00', '#FF8800', '#8800FF', '#00CCCC'];
+    truckRoutes.forEach((route, idx) => {
+      if (!route.coordinates?.length) return;
+      const polyline = new googleMaps.Polyline({
+        path: route.coordinates,
+        geodesic: true,
+        strokeColor: colors[idx % colors.length],
+        strokeOpacity: 1.0,
+        strokeWeight: 4,
+      });
+      polyline.setMap(map);
+
+      // Optional markers
+      route.coordinates.forEach((pt, i) => {
+        new googleMaps.Marker({ position: pt, map, label: `${i + 1}` });
+      });
+    });
+  }, []);
+
+  useEffect(() => {
+    init();
+  }, [init]);
+
+  return null;
 }
